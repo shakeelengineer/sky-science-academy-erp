@@ -2,10 +2,17 @@ import 'package:flutter/foundation.dart';
 import '../database/database_helper.dart';
 import '../models/student.dart';
 import '../models/academy_notice.dart';
+import '../data/students/supabase_student_repository.dart';
 
 class AcademyState extends ChangeNotifier {
   AcademyState(this.db);
   final DatabaseHelper db;
+  SupabaseStudentRepository? cloudStudents;
+  String? cloudRole;
+  bool get canManageStudents =>
+      cloudStudents == null ||
+      cloudRole == 'director' ||
+      cloudRole == 'principal';
   List<Student> studentsList = [];
   List<Map<String, Object?>> attendanceList = [], fees = [];
   List<AcademyNotice> noticesList = [];
@@ -25,7 +32,12 @@ class AcademyState extends ChangeNotifier {
 
   Future<void> refresh() async {
     stats = await db.dashboard();
-    studentsList = await db.students(grade: selectedGrade);
+    studentsList = cloudStudents == null
+        ? await db.students(grade: selectedGrade)
+        : await cloudStudents!.students(grade: selectedGrade);
+    if (cloudStudents != null) {
+      stats['students'] = (await cloudStudents!.students()).length;
+    }
     attendanceList = await db.attendance(today);
     fees = await db.feeRows(month);
     noticesList = await db.notices();
@@ -34,28 +46,54 @@ class AcademyState extends ChangeNotifier {
   }
 
   Future<void> filterStudents(String q) async {
-    studentsList = await db.students(query: q, grade: selectedGrade);
+    studentsList = cloudStudents == null
+        ? await db.students(query: q, grade: selectedGrade)
+        : await cloudStudents!.students(query: q, grade: selectedGrade);
     notifyListeners();
   }
 
   Future<void> selectGrade(String grade) async {
     selectedGrade = grade;
-    studentsList = await db.students(grade: grade);
+    studentsList = cloudStudents == null
+        ? await db.students(grade: grade)
+        : await cloudStudents!.students(grade: grade);
     notifyListeners();
   }
 
+  Future<void> useSupabaseStudents(
+    SupabaseStudentRepository repository, {
+    required String role,
+  }) async {
+    cloudStudents = repository;
+    cloudRole = role;
+    selectedGrade = 'All classes';
+    await refresh();
+  }
+
   Future<void> addStudent(Student s) async {
-    await db.saveStudent(s);
+    if (cloudStudents == null) {
+      await db.saveStudent(s);
+    } else {
+      await cloudStudents!.add(s);
+    }
     await refresh();
   }
 
   Future<void> updateStudent(Student s) async {
-    await db.updateStudent(s);
+    if (cloudStudents == null) {
+      await db.updateStudent(s);
+    } else {
+      await cloudStudents!.update(s);
+    }
     await refresh();
   }
 
   Future<void> archiveStudent(Student s) async {
-    await db.archiveStudent(s);
+    if (cloudStudents == null) {
+      await db.archiveStudent(s);
+    } else {
+      await cloudStudents!.archive(s);
+    }
     await refresh();
   }
 

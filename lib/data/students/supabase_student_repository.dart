@@ -1,0 +1,69 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../models/student.dart';
+
+class SupabaseStudentRepository {
+  SupabaseStudentRepository({required this.client, required this.academyId});
+
+  final SupabaseClient client;
+  final String academyId;
+
+  Future<List<Student>> students({
+    String query = '',
+    String grade = 'All classes',
+  }) async {
+    final rows = await client
+        .from('students')
+        .select(
+          'id, admission_no, name, guardian, phone, roll_no, monthly_fee, admission_date, status, class_info:classes(grade, section)',
+        )
+        .eq('status', 'Active')
+        .order('name');
+    final search = query.trim().toLowerCase();
+    return rows.map((row) => Student.fromSupabase(row)).where((student) {
+      final gradeMatches = grade == 'All classes' || student.grade == grade;
+      final queryMatches =
+          search.isEmpty ||
+          student.name.toLowerCase().contains(search) ||
+          student.admissionNo.toLowerCase().contains(search) ||
+          student.guardian.toLowerCase().contains(search);
+      return gradeMatches && queryMatches;
+    }).toList();
+  }
+
+  Future<void> add(Student student) async {
+    final classId = await _classId(student);
+    await client
+        .from('students')
+        .insert(student.toSupabase(academyId: academyId, classId: classId));
+  }
+
+  Future<void> update(Student student) async {
+    final id = student.id;
+    if (id is! String) throw StateError('A Supabase student must have a UUID.');
+    final classId = await _classId(student);
+    await client
+        .from('students')
+        .update(student.toSupabase(academyId: academyId, classId: classId))
+        .eq('id', id);
+  }
+
+  Future<void> archive(Student student) async {
+    final id = student.id;
+    if (id is! String) throw StateError('A Supabase student must have a UUID.');
+    await client.from('students').update({'status': 'Archived'}).eq('id', id);
+  }
+
+  Future<String> _classId(Student student) async {
+    final row = await client
+        .from('classes')
+        .upsert({
+          'academy_id': academyId,
+          'grade': student.grade,
+          'section': student.section,
+        }, onConflict: 'academy_id,grade,section')
+        .select('id')
+        .single();
+    return row['id'] as String;
+  }
+}

@@ -1,6 +1,6 @@
 # The Sky Science Academy ERP
 
-Native Flutter Android app for academy operations, following the visual direction of the Sky Science Academy Lovable reference. It is offline-first and uses a device-local SQLite database.
+Native Flutter Android app for multi-academy school operations, following the Sky Science Academy Lovable reference. It supports a local SQLite mode and a Supabase-backed, tenant-scoped mode.
 
 ## Current implementation
 
@@ -12,6 +12,9 @@ Native Flutter Android app for academy operations, following the visual directio
 - Dashboard totals are queried from local database records.
 - Notice creation and importance flag.
 - Deterministic tests for fee balances, payment validation, and attendance percentages.
+- Supabase academy-code and email/password sign-in with secure session storage and role-specific navigation.
+- Supabase-backed student admissions, teacher attendance, accountant fee balances, and director staff/class assignment screens.
+- Tenant schema and row-level security migrations for schools, users, classes, students, fees, attendance, notices, audit history, and app versions.
 
 ## Build
 
@@ -21,8 +24,10 @@ Requirements: Flutter 3.32 or newer, Dart 3.11, Android SDK platform/build tools
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release
+flutter build apk --release --dart-define-from-file=.env.local.json
 ```
+
+Create the ignored local config from `.env.example` and fill in the project URL and publishable key. The Supabase key is public client configuration; never add a service role key or database password to the app.
 
 Expected APK output: `build/app/outputs/flutter-apk/app-release.apk`.
 
@@ -30,12 +35,12 @@ The package ID is `com.skyscienceacademy.sky`. The current Gradle release signin
 
 ## Data and privacy
 
-`sky_academy.db` is created under the Android app's private database directory. SQLite foreign keys and indexes are enabled. Dates use ISO-8601 strings; fee amounts are stored as whole Pakistani rupees. Records do not synchronize to other phones.
+Without Supabase defines, `sky_academy.db` is created under the Android app's private database directory and records stay on that device. In Supabase mode, tenant-owned records are stored in Postgres and RLS scopes requests to the signed-in user's academy. Auth sessions use platform secure storage.
 
 ## Current limitations
 
-This is an initial functional build, not yet the complete ERP in the supplied acceptance brief. Login, role permissions, password setup, dedicated class/subject management, staff editing, full admissions approval, exams/marks/results, PDFs/printing, reports, and validated backup/restore still need implementation. The academy logo asset was not present in the workspace, so the header uses a science crest symbol in the established purple palette. No demo students or invented financial statistics are seeded.
+The database migrations and `SKYTEST` academy/classes seed were applied through the Supabase Dashboard; the Edge Function is not deployed, and migration history still needs CLI reconciliation. At the last live Auth check (2026-12-03), no Auth users existed; refresh this before onboarding. Payment reversal, password change/onboarding, exams/marks/results, PDFs/printing, reports, backup/restore, and production signing still need work. The academy logo asset was not present in the workspace, so the header uses a science crest symbol in the established purple palette. No student or financial demo records are seeded.
 
 ## Development notes
 
-Database schema version is 1. Future schema changes should use additive migrations and preserve existing records. A primary academy device is assumed until an explicit synchronization design is requested.
+The local SQLite schema version is 1. Supabase schema changes use ordered additive migrations; see [Supabase setup](docs/SETUP.md) before applying them.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/student.dart';
 import '../../widgets/section_title.dart';
@@ -31,16 +32,35 @@ class _StudentsScreenState extends State<StudentsScreen> {
           SectionTitle(
             'Students',
             subtitle: '${state.stats['students'] ?? 0} enrolled',
-            trailing: FilledButton.icon(
-              onPressed: () => _form(context),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add'),
-            ),
+            trailing: state.canManageStudents
+                ? FilledButton.icon(
+                    onPressed: state.cloudStudents == null
+                        ? null
+                        : () => _form(context),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add'),
+                  )
+                : null,
           ),
           const SectionTitle(
             'Student records',
             subtitle: 'Profiles, results and fee history.',
           ),
+          if (state.cloudStudents == null) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF4E5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'Supabase is not connected. Admissions are disabled here so a new student is not accidentally saved only on this device. Run with --dart-define-from-file=.env.local.json and sign in to your academy account.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
           TextField(
             controller: search,
             onChanged: state.filterStudents,
@@ -80,11 +100,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
               message: search.text.isEmpty
                   ? 'Add your first student to start managing classes and attendance.'
                   : 'Try another name or admission ID.',
-              action: FilledButton.icon(
-                onPressed: () => _form(context),
-                icon: const Icon(Icons.person_add_alt_1),
-                label: const Text('Add student'),
-              ),
+              action: state.canManageStudents
+                  && state.cloudStudents != null
+                  ? FilledButton.icon(
+                      onPressed: () => _form(context),
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: const Text('Add student'),
+                    )
+                  : null,
             )
           else
             ...state.studentsList.map(
@@ -254,14 +277,18 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                   );
                                 }
                               })
-                              .catchError((e) {
+                              .catchError((Object error) {
+                                final message =
+                                    error is PostgrestException &&
+                                        error.code == '23505'
+                                    ? 'That admission number is already in use for this academy.'
+                                    : error is PostgrestException &&
+                                          error.code == '42501'
+                                    ? 'Your role cannot save a student in this class.'
+                                    : 'Could not save the student. Check your connection and try again.';
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Could not save the student. Check the admission number and try again.',
-                                      ),
-                                    ),
+                                    SnackBar(content: Text(message)),
                                   );
                                 }
                               });
@@ -341,10 +368,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () => _form(context, student: s),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
+                if (context.read<AcademyState>().canManageStudents)
+                  IconButton(
+                    onPressed: () => _form(context, student: s),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
               ],
             ),
             const Divider(height: 25),
@@ -354,51 +382,52 @@ class _StudentsScreenState extends State<StudentsScreen> {
             _detail('Monthly fee', 'Rs ${s.monthlyFee}'),
             _detail('Admission date', s.admissionDate),
             const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: () async {
-                final ok = await showDialog<bool>(
-                  context: ctx,
-                  builder: (d) => AlertDialog(
-                    title: const Text('Archive student?'),
-                    content: Text(
-                      '${s.name} will be removed from active lists. Historical records will remain.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(d, false),
-                        child: const Text('Cancel'),
+            if (context.read<AcademyState>().canManageStudents)
+              TextButton.icon(
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: ctx,
+                    builder: (d) => AlertDialog(
+                      title: const Text('Archive student?'),
+                      content: Text(
+                        '${s.name} will be removed from active lists. Historical records will remain.',
                       ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(d, true),
-                        child: const Text('Archive'),
-                      ),
-                    ],
-                  ),
-                );
-                if (ok == true && ctx.mounted) {
-                  try {
-                    await context.read<AcademyState>().archiveStudent(s);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  } catch (_) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Could not archive the student.'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(d, false),
+                          child: const Text('Cancel'),
                         ),
-                      );
+                        FilledButton(
+                          onPressed: () => Navigator.pop(d, true),
+                          child: const Text('Archive'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true && ctx.mounted) {
+                    try {
+                      await context.read<AcademyState>().archiveStudent(s);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Could not archive the student.'),
+                          ),
+                        );
+                      }
                     }
                   }
-                }
-              },
-              icon: const Icon(
-                Icons.archive_outlined,
-                color: AcademyColors.red,
+                },
+                icon: const Icon(
+                  Icons.archive_outlined,
+                  color: AcademyColors.red,
+                ),
+                label: const Text(
+                  'Archive student',
+                  style: TextStyle(color: AcademyColors.red),
+                ),
               ),
-              label: const Text(
-                'Archive student',
-                style: TextStyle(color: AcademyColors.red),
-              ),
-            ),
           ],
         ),
       ),

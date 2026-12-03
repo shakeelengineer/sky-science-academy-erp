@@ -5,9 +5,26 @@ import 'core/theme/app_theme.dart';
 import 'database/database_helper.dart';
 import 'features/app_state.dart';
 import 'features/shell/app_shell.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'data/auth/academy_code_gate.dart';
+import 'data/auth/secure_session_storage.dart';
+
+bool supabaseConfigured = false;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+  const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+  if (supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty) {
+    await Supabase.initialize(
+      url: supabaseUrl,
+      publishableKey: supabaseAnonKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureSupabaseSessionStorage(),
+      ),
+    );
+    supabaseConfigured = true;
+  }
   final state = AcademyState(DatabaseHelper.instance);
   await state.load();
   runApp(
@@ -23,6 +40,6 @@ class SkyAcademyApp extends StatelessWidget {
     title: 'SkyPro',
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light,
-    home: const AppShell(),
+    home: supabaseConfigured ? const SupabaseHomeRouter() : const AppShell(),
   );
 }
