@@ -6,8 +6,8 @@ import 'database/database_helper.dart';
 import 'features/app_state.dart';
 import 'features/shell/app_shell.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'data/auth/academy_code_gate.dart';
 import 'data/auth/secure_session_storage.dart';
+import 'data/auth/supabase_home_router.dart';
 
 bool supabaseConfigured = false;
 
