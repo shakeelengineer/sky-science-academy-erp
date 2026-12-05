@@ -2,7 +2,7 @@
 
 ## Current project
 
-The project reference configured for this workspace is `meteluuutsdjiwcprzvx`. The `academies` row is the tenant root; each school-owned operational row carries its `academy_id`. The Flutter app reads `SUPABASE_URL` and the publishable key from Dart defines. The publishable key belongs in the app; never put a service role key or database password in Flutter or source control.
+The project reference configured for this workspace is `meteluuutsdjiwcprzvx`. The `academies` row is the tenant root; each school-owned operational row carries its `academy_id`. The Flutter app uses its public Supabase URL and publishable key by default, so `flutter run` works without additional flags. These values are public client configuration; never put a service role key or database password in Flutter or source control.
 
 The mobile manifest now requests Android internet access. Supabase sessions are persisted through `flutter_secure_storage`; `supabase_flutter`'s default shared-preferences storage is replaced on mobile.
 
@@ -28,22 +28,20 @@ The function uses Supabase's server-managed `SUPABASE_SERVICE_ROLE_KEY`. That ke
 
 ## Test academy and role accounts
 
-`supabase/seed.sql` has created the `SKYTEST` academy and five starter classes. To create one Auth user per role, run `scripts/seed_test_tenant.mjs` from an operator environment with the service-role key and a private test password set as environment variables. The script refuses to run unless `SKYPRO_ALLOW_TEST_TENANT=YES` and the configured project reference matches the URL. It does not print the password. At the last live check (2026-12-03), no users existed.
+`supabase/seed.sql` has created the `SKYTEST` academy and five starter classes. To create one Auth user per role, run `scripts/seed_test_tenant.mjs` from an operator environment with the service-role key and a private test password set as environment variables. The script refuses to run unless `SKYPRO_ALLOW_TEST_TENANT=YES` and the configured project reference matches the URL. It does not print the password.
 
-Use the same academy code `SKYTEST` with each test email. The script is for a development/test project only. Never use a real family's information as fixture data.
+The script is for a development/test project only. Never use a real family's information as fixture data.
 
 ## Run the app
 
 ```powershell
-Copy-Item .env.example .env.local.json
-# Fill the local publishable key in .env.local.json, then:
-flutter run --dart-define-from-file=.env.local.json
+flutter run
 ```
 
-In VS Code, select the `SkyPro (Supabase)` launch configuration. It reads the ignored `.env.local.json`; do not commit that file. If running from Android Studio, add `--dart-define-from-file=.env.local.json` to the Flutter run arguments. A plain `main.dart` launch omits the defines and uses local mode. In local mode, the Students screen now disables admission creation and displays this explicitly so a new record is not mistaken for a cloud save.
+In VS Code or Android Studio, a normal Flutter launch uses the configured Supabase project. For a separate backend, override `SUPABASE_URL` and `SUPABASE_ANON_KEY` with Dart defines. Sign in with the user's email and password; the profile's `academy_id` selects the tenant, so no academy code is needed in the login form.
 
-Without both defines, the existing local SQLite app remains available. With them, the academy-code login, role navigation, student admissions, teacher attendance, and accountant fee-balance view use Supabase policies and data.
+Student admissions, teacher attendance, and fee balances use Supabase policies and tenant-scoped data.
 
 ## Known deployment boundary
 
-The database schema and test academy are live. Verify that a director Auth user/profile exists, deploy the Edge Function, reconcile migration history, and validate hosted RLS role-by-role. Admissions can be written remotely after a role account exists and the app is launched with Supabase Dart defines.
+The database schema and test academy are live. Verify that a director Auth user/profile exists, deploy the Edge Function, reconcile migration history, and validate hosted RLS role-by-role. Admissions can be written remotely after a role account exists and the app is launched.

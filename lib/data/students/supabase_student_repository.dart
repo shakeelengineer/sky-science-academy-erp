@@ -17,6 +17,7 @@ class SupabaseStudentRepository {
         .select(
           'id, admission_no, name, guardian, phone, roll_no, monthly_fee, admission_date, status, class_info:classes(grade, section)',
         )
+        .eq('academy_id', academyId)
         .eq('status', 'Active')
         .order('name');
     final search = query.trim().toLowerCase();
@@ -45,13 +46,18 @@ class SupabaseStudentRepository {
     await client
         .from('students')
         .update(student.toSupabase(academyId: academyId, classId: classId))
+        .eq('academy_id', academyId)
         .eq('id', id);
   }
 
   Future<void> archive(Student student) async {
     final id = student.id;
     if (id is! String) throw StateError('A Supabase student must have a UUID.');
-    await client.from('students').update({'status': 'Archived'}).eq('id', id);
+    await client
+        .from('students')
+        .update({'status': 'Archived'})
+        .eq('academy_id', academyId)
+        .eq('id', id);
   }
 
   Future<String> _classId(Student student) async {

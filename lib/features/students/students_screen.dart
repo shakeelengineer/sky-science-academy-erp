@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/academics/grades.dart';
 import '../../models/student.dart';
 import '../../widgets/section_title.dart';
 import '../app_state.dart';
 
-const grades = ['6th', '7th', '8th', '9th', '10th'];
+const grades = academyGrades;
+final _personNamePattern = RegExp(
+  r"^[\p{L}\p{M}]+(?:[ .'-][\p{L}\p{M}]+)*$",
+  unicode: true,
+);
+final _pakistaniMobilePattern = RegExp(r'^03\d{9}$');
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -46,21 +53,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
             'Student records',
             subtitle: 'Profiles, results and fee history.',
           ),
-          if (state.cloudStudents == null) ...[
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF4E5),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                'Supabase is not connected. Admissions are disabled here so a new student is not accidentally saved only on this device. Run with --dart-define-from-file=.env.local.json and sign in to your academy account.',
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
-          ],
           TextField(
             controller: search,
             onChanged: state.filterStudents,
@@ -70,27 +62,32 @@ class _StudentsScreenState extends State<StudentsScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 7,
-            children: ['All classes', ...grades]
-                .map(
-                  (g) => ChoiceChip(
-                    label: Text(g),
-                    selected: state.selectedGrade == g,
-                    onSelected: (_) => state.selectGrade(g),
-                    labelStyle: TextStyle(
-                      fontSize: 11,
-                      color: state.selectedGrade == g
-                          ? Colors.white
-                          : AcademyColors.ink,
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['All classes', ...grades]
+                  .map(
+                    (g) => Padding(
+                      padding: const EdgeInsets.only(right: 7),
+                      child: ChoiceChip(
+                        label: Text(g),
+                        selected: state.selectedGrade == g,
+                        onSelected: (_) => state.selectGrade(g),
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          color: state.selectedGrade == g
+                              ? Colors.white
+                              : AcademyColors.ink,
+                        ),
+                        selectedColor: AcademyColors.purple,
+                        showCheckmark: false,
+                        backgroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0xFFEAE6EF)),
+                      ),
                     ),
-                    selectedColor: AcademyColors.purple,
-                    showCheckmark: false,
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: Color(0xFFEAE6EF)),
-                  ),
-                )
-                .toList(),
+                  )
+                  .toList(),
+            ),
           ),
           const SizedBox(height: 14),
           if (state.studentsList.isEmpty)
@@ -100,8 +97,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
               message: search.text.isEmpty
                   ? 'Add your first student to start managing classes and attendance.'
                   : 'Try another name or admission ID.',
-              action: state.canManageStudents
-                  && state.cloudStudents != null
+              action: state.canManageStudents && state.cloudStudents != null
                   ? FilledButton.icon(
                       onPressed: () => _form(context),
                       icon: const Icon(Icons.person_add_alt_1),
@@ -122,183 +118,244 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> _form(BuildContext context, {Student? student}) async {
     final name = TextEditingController(text: student?.name ?? ''),
         guardian = TextEditingController(text: student?.guardian ?? ''),
-        phone = TextEditingController(text: student?.phone ?? ''),
-        admission = TextEditingController(text: student?.admissionNo ?? ''),
-        roll = TextEditingController(text: student?.rollNo ?? ''),
-        fee = TextEditingController(
-          text: student?.monthlyFee.toString() ?? '0',
-        );
+        phone = TextEditingController(text: student?.phone ?? '');
     String grade = student?.grade ?? grades.first;
     final form = GlobalKey<FormState>();
-    await showModalBottomSheet<void>(
+    bool saving = false;
+    await showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      barrierDismissible: !saving,
       builder: (ctx) => _ControllerOwner(
-        controllers: [name, guardian, phone, admission, roll, fee],
-        child: StatefulBuilder(
-          builder: (ctx, setSheet) => Container(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              14,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 20,
+        controllers: [name, guardian, phone],
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
+          ),
+          backgroundColor: AcademyColors.canvas,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * .88,
             ),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-            ),
-            child: SingleChildScrollView(
-              child: Form(
-                key: form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE2DDE8),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      student == null ? 'New admission' : 'Edit student',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 20,
-                      ),
-                    ),
-                    const SizedBox(height: 17),
-                    _field(name, 'Student full name', required: true),
-                    const SizedBox(height: 11),
-                    _field(guardian, 'Father / guardian name', required: true),
-                    const SizedBox(height: 11),
-                    _field(
-                      phone,
-                      'Contact number',
-                      keyboard: TextInputType.phone,
-                    ),
-                    const SizedBox(height: 11),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _field(
-                            admission,
-                            'Admission no.',
-                            required: true,
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(child: _field(roll, 'Roll no.')),
-                      ],
-                    ),
-                    const SizedBox(height: 11),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: grade,
-                            decoration: const InputDecoration(
-                              labelText: 'Class',
+            child: StatefulBuilder(
+              builder: (ctx, setSheet) => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Form(
+                  key: form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Text(
+                                  student == null
+                                      ? 'New student admission'
+                                      : 'Edit student details',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 18,
+                                    color: AcademyColors.ink,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 3),
+                                const Text(
+                                  'Admission ID is assigned automatically.',
+                                  style: TextStyle(
+                                    color: AcademyColors.muted,
+                                    fontSize: 12,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
                             ),
-                            items: grades
-                                .map(
-                                  (g) => DropdownMenuItem(
-                                    value: g,
-                                    child: Text(g),
+                          ),
+                          IconButton(
+                            onPressed: saving ? null : () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close_rounded),
+                            color: AcademyColors.muted,
+                            tooltip: 'Close',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'STUDENT DETAILS',
+                        style: TextStyle(
+                          color: AcademyColors.muted,
+                          fontSize: 10,
+                          letterSpacing: 1.1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _field(
+                        name,
+                        'Student name',
+                        capitalization: TextCapitalization.words,
+                        validator: _personNameValidator('Student name'),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Class',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AcademyColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: grades
+                            .map(
+                              (value) => ChoiceChip(
+                                label: Text(value),
+                                selected: grade == value,
+                                onSelected: (_) =>
+                                    setSheet(() => grade = value),
+                                selectedColor: AcademyColors.purple,
+                                backgroundColor: const Color(0xFFF9F7FB),
+                                side: BorderSide(
+                                  color: grade == value
+                                      ? AcademyColors.purple
+                                      : const Color(0xFFEAE6EF),
+                                ),
+                                showCheckmark: false,
+                                labelStyle: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: grade == value
+                                      ? Colors.white
+                                      : AcademyColors.ink,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      const SizedBox(height: 15),
+                      _field(
+                        guardian,
+                        'Guardian name',
+                        capitalization: TextCapitalization.words,
+                        validator: _personNameValidator('Guardian name'),
+                      ),
+                      const SizedBox(height: 13),
+                      _field(
+                        phone,
+                        'Phone (11-digit Pakistani mobile)',
+                        keyboard: TextInputType.phone,
+                        maxLength: 11,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(11),
+                        ],
+                        validator: (value) {
+                          final normalized = value?.trim() ?? '';
+                          if (!_pakistaniMobilePattern.hasMatch(normalized)) {
+                            return 'Enter an 11-digit mobile number starting with 03.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: FilledButton(
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  if (!(form.currentState?.validate() ??
+                                      false)) {
+                                    return;
+                                  }
+                                  final st = Student(
+                                    id: student?.id,
+                                    admissionNo:
+                                        student?.admissionNo ??
+                                        'ADM${DateTime.now().microsecondsSinceEpoch}',
+                                    name: name.text.trim(),
+                                    guardian: guardian.text.trim(),
+                                    phone: phone.text.trim(),
+                                    grade: grade,
+                                    section: student?.section ?? 'A',
+                                    rollNo: student?.rollNo ?? '',
+                                    monthlyFee: student?.monthlyFee ?? 0,
+                                    admissionDate:
+                                        student?.admissionDate ??
+                                        DateTime.now()
+                                            .toIso8601String()
+                                            .substring(0, 10),
+                                    status: 'Active',
+                                  );
+                                  final state = context.read<AcademyState>();
+                                  final action = student == null
+                                      ? state.addStudent(st)
+                                      : state.updateStudent(st);
+                                  setSheet(() => saving = true);
+                                  try {
+                                    await action;
+                                    if (student == null) {
+                                      search.clear();
+                                      await state.selectGrade('All classes');
+                                    }
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            student == null
+                                                ? 'Student added'
+                                                : 'Student updated',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  } catch (error) {
+                                    final message = error is PostgrestException
+                                        ? _studentSaveError(error)
+                                        : 'Could not save the student. Please try again.';
+                                    if (ctx.mounted) {
+                                      setSheet(() => saving = false);
+                                    }
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(content: Text(message)),
+                                      );
+                                    }
+                                  }
+                                },
+                          child: saving
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
                                   ),
                                 )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setSheet(() => grade = v);
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: _field(
-                            fee,
-                            'Monthly fee (Rs)',
-                            keyboard: TextInputType.number,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: FilledButton(
-                        onPressed: () {
-                          if (!(form.currentState?.validate() ?? false)) return;
-                          final st = Student(
-                            id: student?.id,
-                            admissionNo: admission.text.trim(),
-                            name: name.text.trim(),
-                            guardian: guardian.text.trim(),
-                            phone: phone.text.trim(),
-                            grade: grade,
-                            section: student?.section ?? 'A',
-                            rollNo: roll.text.trim().isEmpty
-                                ? DateTime.now().millisecondsSinceEpoch
-                                      .toString()
-                                      .substring(8)
-                                : roll.text.trim(),
-                            monthlyFee: int.tryParse(fee.text) ?? 0,
-                            admissionDate:
-                                student?.admissionDate ??
-                                DateTime.now().toIso8601String().substring(
-                                  0,
-                                  10,
+                              : Text(
+                                  student == null
+                                      ? 'Save student'
+                                      : 'Save changes',
                                 ),
-                            status: 'Active',
-                          );
-                          final state = context.read<AcademyState>();
-                          final action = student == null
-                              ? state.addStudent(st)
-                              : state.updateStudent(st);
-                          action
-                              .then((_) {
-                                if (ctx.mounted) Navigator.pop(ctx);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        student == null
-                                            ? 'Student added'
-                                            : 'Student updated',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              })
-                              .catchError((Object error) {
-                                final message =
-                                    error is PostgrestException &&
-                                        error.code == '23505'
-                                    ? 'That admission number is already in use for this academy.'
-                                    : error is PostgrestException &&
-                                          error.code == '42501'
-                                    ? 'Your role cannot save a student in this class.'
-                                    : 'Could not save the student. Check your connection and try again.';
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(message)),
-                                  );
-                                }
-                              });
-                        },
-                        child: Text(
-                          student == null ? 'Save student' : 'Save changes',
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -308,18 +365,50 @@ class _StudentsScreenState extends State<StudentsScreen> {
     );
   }
 
+  String _studentSaveError(PostgrestException error) {
+    switch (error.code) {
+      case '23505':
+        return 'That admission number is already in use for this academy.';
+      case '42501':
+        return 'Your account does not have permission to save students. Ask an academy director to check your role.';
+      case '23503':
+        return 'The selected class is not available for this academy. Please sign in again or contact support.';
+      default:
+        final detail = error.message.trim();
+        return detail.isEmpty
+            ? 'Could not save the student. Please try again.'
+            : 'Could not save the student: $detail';
+    }
+  }
+
   Widget _field(
     TextEditingController c,
     String label, {
-    bool required = false,
     TextInputType? keyboard,
+    TextCapitalization capitalization = TextCapitalization.none,
+    int? maxLength,
+    List<TextInputFormatter> inputFormatters = const [],
+    String? Function(String?)? validator,
   }) => TextFormField(
     controller: c,
     keyboardType: keyboard,
-    decoration: InputDecoration(labelText: label),
-    validator: (v) =>
-        required && (v == null || v.trim().isEmpty) ? 'Required' : null,
+    textCapitalization: capitalization,
+    inputFormatters: inputFormatters,
+    maxLength: maxLength,
+    decoration: InputDecoration(labelText: label, counterText: ''),
+    validator: validator,
   );
+
+  String? Function(String?) _personNameValidator(String label) => (value) {
+    final normalized = value?.trim() ?? '';
+    if (normalized.runes.length < 2 || normalized.runes.length > 80) {
+      return '$label must be 2–80 letters.';
+    }
+    if (!_personNamePattern.hasMatch(normalized)) {
+      return 'Use letters, spaces, apostrophes or hyphens only.';
+    }
+    return null;
+  };
   void _profile(BuildContext context, Student s) {
     showModalBottomSheet<void>(
       context: context,
@@ -359,7 +448,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         ),
                       ),
                       Text(
-                        'Class ${s.grade}  •  Roll ${s.rollNo}',
+                        'Class ${s.grade}  •  Roll ${s.rollNo.isEmpty ? '—' : s.rollNo}',
                         style: const TextStyle(
                           color: AcademyColors.muted,
                           fontSize: 12,
@@ -536,7 +625,7 @@ class _StudentTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Class ${student.grade}  •  Roll ${student.rollNo}',
+                    'Class ${student.grade}  •  Roll ${student.rollNo.isEmpty ? '—' : student.rollNo}',
                     style: const TextStyle(
                       fontSize: 11,
                       color: AcademyColors.muted,

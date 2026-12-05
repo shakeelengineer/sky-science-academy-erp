@@ -5,8 +5,7 @@
       "name": "SkyPro (Supabase)",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
-      "args": ["--dart-define-from-file=.env.local.json"]
+      "program": "lib/main.dart"
     }
   ]
 }
