@@ -6,6 +6,7 @@ import '../../features/app_state.dart';
 import '../../features/students/students_screen.dart';
 import '../../features/staff/staff_admin_screen.dart';
 import '../../features/attendance/supabase_attendance_screen.dart';
+import '../../features/notices/academy_notices_screen.dart';
 import '../../widgets/section_title.dart';
 import '../students/supabase_student_repository.dart';
 import 'academy_repository.dart';
@@ -382,6 +383,7 @@ class _RoleHomeBody extends StatefulWidget {
 class _RoleHomeBodyState extends State<_RoleHomeBody> {
   late final Future<void> ready;
   int index = 0;
+  bool openAdmission = false;
 
   @override
   void initState() {
@@ -406,7 +408,7 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
       : const ['Home', 'Attendance', 'Students', 'Fees', 'More'];
   List<Widget> get pages => isAccountant
       ? [
-          const _RemoteFeesHome(),
+          _RemoteFeesHome(academyId: widget.academyId),
           _MoreHome(
             fullName: widget.fullName,
             email: widget.email,
@@ -423,25 +425,33 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
             email: widget.email,
             role: widget.role,
             onSignOut: _signOut,
+            onNotices: _openNotices,
           ),
         ]
       : [
           _RoleOverview(
             academyName: widget.academyName,
             fullName: widget.fullName,
-            onOpenStudents: () => setState(() => index = 2),
+            onOpenStudents: () => setState(() {
+              openAdmission = true;
+              index = 2;
+            }),
             onOpenAttendance: () => setState(() => index = 1),
             onOpenFees: () => setState(() => index = 3),
             onOpenMore: () => setState(() => index = 4),
           ),
           SupabaseAttendanceScreen(academyId: widget.academyId),
-          const StudentsScreen(),
-          const _RemoteFeesHome(),
+          StudentsScreen(
+            openAdmissionOnStart: openAdmission,
+            onAdmissionOpened: () => setState(() => openAdmission = false),
+          ),
+          _RemoteFeesHome(academyId: widget.academyId),
           _MoreHome(
             fullName: widget.fullName,
             email: widget.email,
             role: widget.role,
             onSignOut: _signOut,
+            onNotices: _openNotices,
             onManageStaff: isAcademyAdmin
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -452,6 +462,17 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
                 : null,
           ),
         ];
+
+  void _openNotices() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AcademyNoticesScreen(
+          academyId: widget.academyId,
+          canPublish: isAcademyAdmin,
+        ),
+      ),
+    );
+  }
 
   Future<void> _signOut() async {
     await Supabase.instance.client.auth.signOut();
@@ -656,7 +677,7 @@ class _RoleOverview extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${context.watch<AcademyState>().studentsList.length}',
+                    '${context.watch<AcademyState>().stats['students'] ?? 0}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -694,7 +715,7 @@ class _RoleOverview extends StatelessWidget {
         _HomeAction(
           icon: Icons.grid_view_rounded,
           title: 'More modules',
-          subtitle: 'Staff, exams, notices and reports',
+          subtitle: 'Staff and academy notices',
           onTap: onOpenMore,
         ),
       ],
@@ -803,10 +824,12 @@ class _MoreHome extends StatelessWidget {
     required this.role,
     required this.onSignOut,
     this.onManageStaff,
+    this.onNotices,
   });
   final String fullName, email, role;
   final VoidCallback onSignOut;
   final VoidCallback? onManageStaff;
+  final VoidCallback? onNotices;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -880,6 +903,20 @@ class _MoreHome extends StatelessWidget {
             onTap: onManageStaff,
           ),
         ),
+      if (onNotices != null)
+        Card(
+          color: Colors.white,
+          child: ListTile(
+            leading: const Icon(
+              Icons.campaign_outlined,
+              color: AcademyColors.purple,
+            ),
+            title: const Text('Academy notices'),
+            subtitle: const Text('Read academy announcements'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: onNotices,
+          ),
+        ),
       const SizedBox(height: 18),
       OutlinedButton.icon(
         onPressed: onSignOut,
@@ -896,27 +933,82 @@ class _MoreHome extends StatelessWidget {
 }
 
 class _RemoteFeesHome extends StatefulWidget {
-  const _RemoteFeesHome();
+  const _RemoteFeesHome({required this.academyId});
+  final String academyId;
 
   @override
   State<_RemoteFeesHome> createState() => _RemoteFeesHomeState();
 }
 
 class _RemoteFeesHomeState extends State<_RemoteFeesHome> {
+  late String month = _currentMonth();
   late Future<List<dynamic>> balances = _loadBalances();
+  bool saving = false;
+
+  String _currentMonth() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
+  }
 
   void reload() {
-    if (mounted) setState(() => balances = _loadBalances());
+    if (mounted) {
+      setState(() {
+        month = _currentMonth();
+        balances = _loadBalances();
+      });
+    }
   }
 
   Future<List<dynamic>> _loadBalances() async {
-    final now = DateTime.now();
-    final month = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
     final response = await Supabase.instance.client.rpc(
       'fee_balances',
       params: {'p_month': month},
     );
     return response as List<dynamic>;
+  }
+
+  Future<void> _recordPayment(Map<String, dynamic> student) async {
+    final balance = student['balance'] as int;
+    final paymentMonth = month;
+    final payment = await showDialog<({int amount, String note})>(
+      context: context,
+      builder: (_) => _PaymentDialog(
+        name: student['student_name'] as String,
+        balance: balance,
+      ),
+    );
+    if (payment == null || !mounted) return;
+    setState(() => saving = true);
+    try {
+      final client = Supabase.instance.client;
+      await client.from('fee_payments').insert({
+        'academy_id': widget.academyId,
+        'student_id': student['student_id'],
+        'amount': payment.amount,
+        'fee_month': paymentMonth,
+        'reference': 'PAY${DateTime.now().microsecondsSinceEpoch}',
+        'received_by': client.auth.currentUser?.id,
+        'note': payment.note,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Payment recorded.')));
+      reload();
+    } catch (_) {
+      if (mounted) {
+        reload();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Check the refreshed balance before retrying the payment.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
 
   @override
@@ -941,20 +1033,113 @@ class _RemoteFeesHomeState extends State<_RemoteFeesHome> {
           ),
           for (final item in rows)
             Card(
-              child: ListTile(
-                title: Text(item['student_name'] as String),
-                subtitle: Text(
-                  '${item['class_name']} · Due Rs ${item['fee_due']} · Paid Rs ${item['paid']}',
-                ),
-                trailing: Text(
-                  'Rs ${item['balance']}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
+              child: Column(
+                children: [
+                  ListTile(
+                    title: Text(item['student_name'] as String),
+                    subtitle: Text(
+                      '${item['class_name']} · Due Rs ${item['fee_due']} · Paid Rs ${item['paid']}',
+                    ),
+                    trailing: Text(
+                      'Rs ${item['balance']}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if ((item['balance'] as int) > 0)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () =>
+                                  _recordPayment(item as Map<String, dynamic>),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 17),
+                        label: const Text('Record payment'),
+                      ),
+                    ),
+                ],
               ),
             ),
           if (rows.isEmpty) const Text('No active student fee balances yet.'),
         ],
       );
     },
+  );
+}
+
+class _PaymentDialog extends StatefulWidget {
+  const _PaymentDialog({required this.name, required this.balance});
+  final String name;
+  final int balance;
+
+  @override
+  State<_PaymentDialog> createState() => _PaymentDialogState();
+}
+
+class _PaymentDialogState extends State<_PaymentDialog> {
+  final form = GlobalKey<FormState>();
+  late final amount = TextEditingController(text: widget.balance.toString());
+  final note = TextEditingController();
+
+  @override
+  void dispose() {
+    amount.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Record fee payment'),
+    content: SingleChildScrollView(
+      child: Form(
+        key: form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${widget.name} · Balance Rs ${widget.balance}'),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: amount,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Amount received (Rs)',
+              ),
+              validator: (value) {
+                final number = int.tryParse(value?.trim() ?? '');
+                if (number == null || number <= 0 || number > widget.balance) {
+                  return 'Enter an amount up to the balance.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: note,
+              maxLength: 200,
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (form.currentState?.validate() ?? false) {
+            Navigator.pop(context, (
+              amount: int.parse(amount.text.trim()),
+              note: note.text.trim(),
+            ));
+          }
+        },
+        child: const Text('Save payment'),
+      ),
+    ],
   );
 }

@@ -25,6 +25,9 @@ class _SupabaseHomeRouterState extends State<SupabaseHomeRouter> {
         academyName:
             (profile['academy'] as Map<String, dynamic>?)?['name'] as String? ??
             'Academy',
+        academyLogoUrl:
+            (profile['academy'] as Map<String, dynamic>?)?['logo_url']
+                as String?,
         fullName: profile['full_name'] as String? ?? 'Account holder',
         email: profile['email'] as String? ?? '',
       );

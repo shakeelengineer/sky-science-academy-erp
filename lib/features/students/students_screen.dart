@@ -16,13 +16,51 @@ final _personNamePattern = RegExp(
 final _pakistaniMobilePattern = RegExp(r'^03\d{9}$');
 
 class StudentsScreen extends StatefulWidget {
-  const StudentsScreen({super.key});
+  const StudentsScreen({
+    super.key,
+    this.openAdmissionOnStart = false,
+    this.onAdmissionOpened,
+  });
+  final bool openAdmissionOnStart;
+  final VoidCallback? onAdmissionOpened;
   @override
   State<StudentsScreen> createState() => _StudentsScreenState();
 }
 
 class _StudentsScreenState extends State<StudentsScreen> {
   final search = TextEditingController();
+  bool refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openAdmissionOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.onAdmissionOpened?.call();
+        if (context.read<AcademyState>().canManageStudents) {
+          _form(context);
+        }
+      });
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (refreshing) return;
+    setState(() => refreshing = true);
+    try {
+      await context.read<AcademyState>().refresh();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not refresh student records.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => refreshing = false);
+    }
+  }
+
   @override
   void dispose() {
     search.dispose();
@@ -39,15 +77,30 @@ class _StudentsScreenState extends State<StudentsScreen> {
           SectionTitle(
             'Students',
             subtitle: '${state.stats['students'] ?? 0} enrolled',
-            trailing: state.canManageStudents
-                ? FilledButton.icon(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Refresh students',
+                  onPressed: refreshing ? null : _refresh,
+                  icon: refreshing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
+                if (state.canManageStudents)
+                  FilledButton.icon(
                     onPressed: state.cloudStudents == null
                         ? null
                         : () => _form(context),
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Add'),
-                  )
-                : null,
+                  ),
+              ],
+            ),
           ),
           const SectionTitle(
             'Student records',
@@ -57,7 +110,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
             controller: search,
             onChanged: state.filterStudents,
             decoration: const InputDecoration(
-              hintText: 'Search name, guardian or ID',
+              hintText: 'Search name, guardian, roll or ID',
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
@@ -118,15 +171,20 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> _form(BuildContext context, {Student? student}) async {
     final name = TextEditingController(text: student?.name ?? ''),
         guardian = TextEditingController(text: student?.guardian ?? ''),
-        phone = TextEditingController(text: student?.phone ?? '');
+        phone = TextEditingController(text: student?.phone ?? ''),
+        roll = TextEditingController(text: student?.rollNo ?? ''),
+        fee = TextEditingController(text: student?.monthlyFee.toString() ?? ''),
+        section = TextEditingController(text: student?.section ?? 'A');
     String grade = student?.grade ?? grades.first;
+    DateTime admissionDate =
+        DateTime.tryParse(student?.admissionDate ?? '') ?? DateTime.now();
     final form = GlobalKey<FormState>();
     bool saving = false;
     await showDialog<void>(
       context: context,
       barrierDismissible: !saving,
       builder: (ctx) => _ControllerOwner(
-        controllers: [name, guardian, phone],
+        controllers: [name, guardian, phone, roll, fee, section],
         child: Dialog(
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 16,
@@ -153,7 +211,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         children: [
                           Expanded(
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   student == null
@@ -164,16 +222,16 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                     fontSize: 18,
                                     color: AcademyColors.ink,
                                   ),
-                                  textAlign: TextAlign.center,
+                                  textAlign: TextAlign.start,
                                 ),
                                 const SizedBox(height: 3),
                                 const Text(
-                                  'Admission ID is assigned automatically.',
+                                  'Enter the student and enrollment details.',
                                   style: TextStyle(
                                     color: AcademyColors.muted,
                                     fontSize: 12,
                                   ),
-                                  textAlign: TextAlign.center,
+                                  textAlign: TextAlign.start,
                                 ),
                               ],
                             ),
@@ -267,6 +325,115 @@ class _StudentsScreenState extends State<StudentsScreen> {
                           return null;
                         },
                       ),
+                      const SizedBox(height: 13),
+                      const Text(
+                        'ENROLLMENT DETAILS',
+                        style: TextStyle(
+                          color: AcademyColors.muted,
+                          fontSize: 10,
+                          letterSpacing: 1.1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _field(
+                        section,
+                        'Section',
+                        capitalization: TextCapitalization.characters,
+                        maxLength: 12,
+                        validator: (value) =>
+                            RegExp(
+                              r'^[A-Za-z0-9]{1,12}$',
+                            ).hasMatch(value?.trim() ?? '')
+                            ? null
+                            : 'Enter a section such as A or B.',
+                      ),
+                      const SizedBox(height: 13),
+                      _field(
+                        roll,
+                        'Roll number',
+                        maxLength: 32,
+                        validator: (value) {
+                          final number = value?.trim() ?? '';
+                          if (number.isEmpty) return 'Enter a roll number.';
+                          if (!RegExp(
+                            r'^[\p{L}\p{N}][\p{L}\p{N}/_-]*$',
+                            unicode: true,
+                          ).hasMatch(number)) {
+                            return 'Use letters, numbers, /, _ or -.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 13),
+                      _field(
+                        fee,
+                        'Monthly fee (Rs)',
+                        keyboard: TextInputType.number,
+                        maxLength: 10,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        validator: (value) {
+                          final amount = int.tryParse(value?.trim() ?? '');
+                          if (amount == null ||
+                              amount < 0 ||
+                              amount > 2147483647) {
+                            return 'Enter a valid whole amount in rupees.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 13),
+                      _AdmissionDateField(
+                        date: admissionDate,
+                        onTap: () async {
+                          final first = DateTime(1900);
+                          final last = DateTime(2100, 12, 31);
+                          final initial =
+                              admissionDate.isBefore(first) ||
+                                  admissionDate.isAfter(last)
+                              ? DateTime.now()
+                              : admissionDate;
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: initial,
+                            firstDate: first,
+                            lastDate: last,
+                            helpText: 'Select admission date',
+                            cancelText: 'Cancel',
+                            confirmText: 'Confirm',
+                            builder: (context, child) {
+                              final theme = Theme.of(context);
+                              return Theme(
+                                data: theme.copyWith(
+                                  datePickerTheme: DatePickerThemeData(
+                                    backgroundColor: Colors.white,
+                                    headerBackgroundColor: AcademyColors.purple,
+                                    headerForegroundColor: Colors.white,
+                                    surfaceTintColor: Colors.transparent,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
+                                    headerHeadlineStyle: const TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                    todayBorder: const BorderSide(
+                                      color: AcademyColors.purple,
+                                    ),
+                                  ),
+                                ),
+                                child: child!,
+                              );
+                            },
+                          );
+                          if (picked != null && ctx.mounted) {
+                            setSheet(() => admissionDate = picked);
+                          }
+                        },
+                      ),
                       const SizedBox(height: 18),
                       SizedBox(
                         width: double.infinity,
@@ -288,14 +455,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                     guardian: guardian.text.trim(),
                                     phone: phone.text.trim(),
                                     grade: grade,
-                                    section: student?.section ?? 'A',
-                                    rollNo: student?.rollNo ?? '',
-                                    monthlyFee: student?.monthlyFee ?? 0,
-                                    admissionDate:
-                                        student?.admissionDate ??
-                                        DateTime.now()
-                                            .toIso8601String()
-                                            .substring(0, 10),
+                                    section: section.text.trim().toUpperCase(),
+                                    rollNo: roll.text.trim(),
+                                    monthlyFee: int.parse(fee.text.trim()),
+                                    admissionDate: _dateString(admissionDate),
                                     status: 'Active',
                                   );
                                   final state = context.read<AcademyState>();
@@ -304,9 +467,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                       : state.updateStudent(st);
                                   setSheet(() => saving = true);
                                   try {
-                                    await action;
+                                    final refreshed = await action;
                                     if (student == null) {
                                       search.clear();
+                                      state.filterStudents('');
                                       await state.selectGrade('All classes');
                                     }
                                     if (ctx.mounted) Navigator.pop(ctx);
@@ -316,7 +480,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                       ).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                            student == null
+                                            !refreshed
+                                                ? 'Student saved. Refresh the list to see the latest records.'
+                                                : student == null
                                                 ? 'Student added'
                                                 : 'Student updated',
                                           ),
@@ -409,6 +575,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
     }
     return null;
   };
+
+  String _dateString(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
   void _profile(BuildContext context, Student s) {
     showModalBottomSheet<void>(
       context: context,
@@ -459,7 +631,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 ),
                 if (context.read<AcademyState>().canManageStudents)
                   IconButton(
-                    onPressed: () => _form(context, student: s),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      if (mounted) _form(this.context, student: s);
+                    },
                     icon: const Icon(Icons.edit_outlined),
                   ),
               ],
@@ -533,9 +708,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
             style: const TextStyle(color: AcademyColors.muted, fontSize: 12),
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     ),
@@ -570,6 +748,74 @@ class _ControllerOwnerState extends State<_ControllerOwner> {
       controller.dispose();
     }
     super.dispose();
+  }
+}
+
+class _AdmissionDateField extends StatelessWidget {
+  const _AdmissionDateField({required this.date, required this.onTap});
+
+  final DateTime date;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(18);
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: const BorderSide(color: Color(0xFFEAE6EF)),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AcademyColors.lilac,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.calendar_month_rounded,
+                  color: AcademyColors.purple,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Admission date',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AcademyColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      MaterialLocalizations.of(context).formatMediumDate(date),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AcademyColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.expand_more_rounded, color: AcademyColors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

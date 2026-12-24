@@ -11,6 +11,8 @@ class AcademyState extends ChangeNotifier {
       cloudRole == 'director' || cloudRole == 'principal';
 
   List<Student> studentsList = [];
+  List<Student> _allStudents = [];
+  String _search = '';
   Map<String, Object?> stats = {'students': 0};
   String selectedGrade = 'All classes';
 
@@ -19,24 +21,36 @@ class AcademyState extends ChangeNotifier {
     if (repository == null) {
       throw StateError('Sign in to an academy before loading student records.');
     }
-    studentsList = await repository.students(grade: selectedGrade);
-    stats = {'students': studentsList.length};
-    notifyListeners();
+    _allStudents = await repository.students();
+    stats = {'students': _allStudents.length};
+    _applyFilters();
   }
 
-  Future<void> filterStudents(String query) async {
-    final repository = cloudStudents;
-    if (repository == null) return;
-    studentsList = await repository.students(
-      query: query,
-      grade: selectedGrade,
-    );
+  void filterStudents(String query) {
+    _search = query.trim().toLowerCase();
+    _applyFilters();
+  }
+
+  void _applyFilters() {
+    studentsList = _allStudents.where((student) {
+      final matchesGrade =
+          selectedGrade == 'All classes' || student.grade == selectedGrade;
+      final matchesSearch =
+          _search.isEmpty ||
+          [
+            student.name,
+            student.guardian,
+            student.admissionNo,
+            student.rollNo,
+          ].any((value) => value.toLowerCase().contains(_search));
+      return matchesGrade && matchesSearch;
+    }).toList();
     notifyListeners();
   }
 
   Future<void> selectGrade(String grade) async {
     selectedGrade = grade;
-    await refresh();
+    _applyFilters();
   }
 
   Future<void> useSupabaseStudents(
@@ -46,27 +60,37 @@ class AcademyState extends ChangeNotifier {
     cloudStudents = repository;
     cloudRole = role;
     selectedGrade = 'All classes';
+    _search = '';
     await refresh();
   }
 
-  Future<void> addStudent(Student student) async {
+  Future<bool> addStudent(Student student) async {
     final repository = cloudStudents;
     if (repository == null) throw StateError('No academy is signed in.');
     await repository.add(student);
-    await refresh();
+    return _refreshAfterSave();
   }
 
-  Future<void> updateStudent(Student student) async {
+  Future<bool> updateStudent(Student student) async {
     final repository = cloudStudents;
     if (repository == null) throw StateError('No academy is signed in.');
     await repository.update(student);
-    await refresh();
+    return _refreshAfterSave();
   }
 
-  Future<void> archiveStudent(Student student) async {
+  Future<bool> archiveStudent(Student student) async {
     final repository = cloudStudents;
     if (repository == null) throw StateError('No academy is signed in.');
     await repository.archive(student);
-    await refresh();
+    return _refreshAfterSave();
+  }
+
+  Future<bool> _refreshAfterSave() async {
+    try {
+      await refresh();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }
