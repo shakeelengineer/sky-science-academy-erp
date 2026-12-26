@@ -109,9 +109,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
           TextField(
             controller: search,
             onChanged: state.filterStudents,
-            decoration: const InputDecoration(
-              hintText: 'Search name, guardian, roll or ID',
-              prefixIcon: Icon(Icons.search_rounded),
+            decoration: InputDecoration(
+              hintText: state.cloudRole == 'teacher'
+                  ? 'Search student or roll number'
+                  : 'Search name, guardian, roll or ID',
+              prefixIcon: const Icon(Icons.search_rounded),
             ),
           ),
           const SizedBox(height: 12),
@@ -582,6 +584,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
       '${date.day.toString().padLeft(2, '0')}';
 
   void _profile(BuildContext context, Student s) {
+    final isTeacher = context.read<AcademyState>().cloudRole == 'teacher';
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -639,12 +642,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   ),
               ],
             ),
-            const Divider(height: 25),
-            _detail('Admission number', s.admissionNo),
-            _detail('Father / guardian', s.guardian),
-            _detail('Contact', s.phone.isEmpty ? 'Not provided' : s.phone),
-            _detail('Monthly fee', 'Rs ${s.monthlyFee}'),
-            _detail('Admission date', s.admissionDate),
+            if (!isTeacher) ...[
+              const Divider(height: 25),
+              _detail('Admission number', s.admissionNo),
+              _detail('Father / guardian', s.guardian),
+              _detail('Contact', s.phone.isEmpty ? 'Not provided' : s.phone),
+              _detail('Monthly fee', 'Rs ${s.monthlyFee}'),
+              _detail('Admission date', s.admissionDate),
+            ],
             const SizedBox(height: 8),
             if (context.read<AcademyState>().canManageStudents)
               TextButton.icon(

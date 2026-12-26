@@ -8,6 +8,29 @@ class SupabaseStudentRepository {
   final SupabaseClient client;
   final String academyId;
 
+  Future<List<Student>> teacherStudents() async {
+    final teacherId = client.auth.currentUser?.id;
+    if (teacherId == null) return [];
+    final assignments = await client
+        .from('teacher_assignments')
+        .select('class_id')
+        .eq('academy_id', academyId)
+        .eq('teacher_id', teacherId);
+    final classIds = assignments
+        .map((a) => a['class_id'] as String)
+        .toSet()
+        .toList();
+    if (classIds.isEmpty) return [];
+    final rows = await client
+        .from('students')
+        .select('id,name,roll_no,status,class_info:classes(grade,section)')
+        .eq('academy_id', academyId)
+        .eq('status', 'Active')
+        .inFilter('class_id', classIds)
+        .order('name');
+    return rows.map(Student.fromSupabase).toList();
+  }
+
   Future<List<Student>> students({
     String query = '',
     String grade = 'All classes',

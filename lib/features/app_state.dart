@@ -21,7 +21,9 @@ class AcademyState extends ChangeNotifier {
     if (repository == null) {
       throw StateError('Sign in to an academy before loading student records.');
     }
-    _allStudents = await repository.students();
+    _allStudents = cloudRole == 'teacher'
+        ? await repository.teacherStudents()
+        : await repository.students();
     stats = {'students': _allStudents.length};
     _applyFilters();
   }

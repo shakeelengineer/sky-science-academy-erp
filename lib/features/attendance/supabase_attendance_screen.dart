@@ -6,8 +6,13 @@ import '../../core/theme/app_theme.dart';
 import '../../widgets/section_title.dart';
 
 class SupabaseAttendanceScreen extends StatefulWidget {
-  const SupabaseAttendanceScreen({super.key, required this.academyId});
+  const SupabaseAttendanceScreen({
+    super.key,
+    required this.academyId,
+    this.teacherOnly = false,
+  });
   final String academyId;
+  final bool teacherOnly;
 
   @override
   State<SupabaseAttendanceScreen> createState() => _AttendanceScreenState();
@@ -78,12 +83,27 @@ class _AttendanceScreenState extends State<SupabaseAttendanceScreen> {
       classError = null;
     });
     try {
+      Set<String>? assigned;
+      if (widget.teacherOnly) {
+        final teacherId = client.auth.currentUser?.id;
+        if (teacherId == null) {
+          assigned = {};
+        } else {
+          final assignments = await client
+              .from('teacher_assignments')
+              .select('class_id')
+              .eq('academy_id', widget.academyId)
+              .eq('teacher_id', teacherId);
+          assigned = assignments.map((a) => a['class_id'] as String).toSet();
+        }
+      }
       final data = await client
           .from('classes')
           .select('id,grade,section')
           .eq('academy_id', widget.academyId);
       final loaded =
           data
+              .where((row) => assigned == null || assigned.contains(row['id']))
               .map(
                 (row) => _AttendanceClass(
                   row['id'] as String,

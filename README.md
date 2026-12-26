@@ -7,7 +7,9 @@ Native Flutter Android app for multi-academy school operations, following the Sk
 - Academy-branded mobile shell with Home, Attendance, Students, Fees, and More navigation.
 - Tenant-scoped student create, search, class filter, edit, profile, and archive flows. Admission numbers are unique per academy.
 - Teacher attendance and accountant fee balances read tenant-scoped Supabase data.
-- Director staff and class assignment screens.
+- Staff profiles, class and subject assignments, work schedules, and monthly or per-lecture pay.
+- Staff attendance, monthly payroll snapshots, salary payments, and profile photos.
+- Teacher student and attendance views focused on assigned classes.
 - Deterministic tests for fee and attendance calculations.
 - Email/password sign-in with secure session storage and role-specific navigation. The signed-in profile determines the academy; staff no longer need to enter a separate academy code.
 - Tenant schema and row-level security migrations for schools, users, classes, students, fees, attendance, notices, audit history, and app versions.
@@ -36,8 +38,13 @@ The app uses Supabase for authentication and tenant-owned records. Row-level sec
 
 ## Current limitations
 
-The database migrations and `SKYTEST` academy/classes seed were applied through the Supabase Dashboard; the Edge Function is not deployed, and migration history still needs CLI reconciliation. Payment reversal, password change/onboarding, exams/marks/results, PDFs/printing, reports, backup/restore, and production signing still need work. No student or financial demo records are seeded.
+Payment reversal, password change/onboarding, exams/marks/results, PDFs/printing, reports, backup/restore, and production signing still need work. Hosted deployment and migration history may differ from the local files.
 
 ## Development notes
 
 Supabase schema changes use ordered additive migrations; see [Supabase setup](docs/SETUP.md) before applying them.
+
+The staff payroll schema previously applied through the Dashboard is recorded in
+`docs/staff_payroll_fresh.sql`. Do not run it again on a project where it has
+already been applied. The optional profile-photo column is documented separately
+in `docs/staff_avatar_column.sql`.

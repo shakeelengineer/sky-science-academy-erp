@@ -32,7 +32,11 @@ class _AcademyNoticesScreenState extends State<AcademyNoticesScreen> {
   }
 
   void _refresh() {
-    if (mounted) setState(() => notices = _load());
+    if (!mounted) return;
+    final next = _load();
+    setState(() {
+      notices = next;
+    });
   }
 
   Future<void> _compose() async {
@@ -114,21 +118,43 @@ class _AcademyNoticesScreenState extends State<AcademyNoticesScreen> {
                 message: 'Published notices will appear here.',
               ),
             for (final row in rows)
-              Card(
-                color: Colors.white,
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFEAE6EF)),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        row['title'] as String,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: AcademyColors.lilac,
+                            child: Icon(
+                              row['is_important'] == true
+                                  ? Icons.priority_high_rounded
+                                  : Icons.campaign_outlined,
+                              color: AcademyColors.purple,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              row['title'] as String,
+                              style: const TextStyle(
+                                color: AcademyColors.ink,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 8),
                       Text(
                         '${row['is_important'] == true ? 'Important · ' : ''}${(row['published_at'] as String).split('T').first}',
                         style: const TextStyle(

@@ -5,6 +5,8 @@ import '../../core/theme/app_theme.dart';
 import '../../features/app_state.dart';
 import '../../features/students/students_screen.dart';
 import '../../features/staff/staff_admin_screen.dart';
+import '../../features/staff/staff_avatar.dart';
+import '../../features/staff/staff_profile_screen.dart';
 import '../../features/attendance/supabase_attendance_screen.dart';
 import '../../features/notices/academy_notices_screen.dart';
 import '../../widgets/section_title.dart';
@@ -410,6 +412,7 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
       ? [
           _RemoteFeesHome(academyId: widget.academyId),
           _MoreHome(
+            academyId: widget.academyId,
             fullName: widget.fullName,
             email: widget.email,
             role: widget.role,
@@ -418,9 +421,13 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
         ]
       : isTeacher
       ? [
-          SupabaseAttendanceScreen(academyId: widget.academyId),
+          SupabaseAttendanceScreen(
+            academyId: widget.academyId,
+            teacherOnly: true,
+          ),
           const StudentsScreen(),
           _MoreHome(
+            academyId: widget.academyId,
             fullName: widget.fullName,
             email: widget.email,
             role: widget.role,
@@ -447,6 +454,7 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
           ),
           _RemoteFeesHome(academyId: widget.academyId),
           _MoreHome(
+            academyId: widget.academyId,
             fullName: widget.fullName,
             email: widget.email,
             role: widget.role,
@@ -819,6 +827,7 @@ class _HomeAction extends StatelessWidget {
 
 class _MoreHome extends StatelessWidget {
   const _MoreHome({
+    required this.academyId,
     required this.fullName,
     required this.email,
     required this.role,
@@ -826,7 +835,7 @@ class _MoreHome extends StatelessWidget {
     this.onManageStaff,
     this.onNotices,
   });
-  final String fullName, email, role;
+  final String academyId, fullName, email, role;
   final VoidCallback onSignOut;
   final VoidCallback? onManageStaff;
   final VoidCallback? onNotices;
@@ -846,25 +855,14 @@ class _MoreHome extends StatelessWidget {
         ),
         child: Row(
           children: [
-            CircleAvatar(
-              backgroundColor: AcademyColors.lilac,
-              child: Text(
-                fullName.trim().isEmpty
-                    ? 'U'
-                    : fullName.trim()[0].toUpperCase(),
-                style: const TextStyle(
-                  color: AcademyColors.purple,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
+            CurrentStaffAvatar(academyId: academyId, name: fullName),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    fullName,
+                    fullName.trim().isEmpty ? 'Staff member' : fullName,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 3),
@@ -876,7 +874,9 @@ class _MoreHome extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    role[0].toUpperCase() + role.substring(1),
+                    role.isEmpty
+                        ? 'Staff'
+                        : role[0].toUpperCase() + role.substring(1),
                     style: const TextStyle(
                       fontSize: 11,
                       color: AcademyColors.purple,
@@ -889,6 +889,27 @@ class _MoreHome extends StatelessWidget {
           ],
         ),
       ),
+      if (Supabase.instance.client.auth.currentUser != null)
+        Card(
+          color: Colors.white,
+          child: ListTile(
+            leading: const Icon(
+              Icons.person_outline,
+              color: AcademyColors.purple,
+            ),
+            title: const Text('My staff profile'),
+            subtitle: const Text('View attendance, assigned classes and pay'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => StaffProfileScreen(
+                  academyId: academyId,
+                  staffId: Supabase.instance.client.auth.currentUser!.id,
+                ),
+              ),
+            ),
+          ),
+        ),
       if (onManageStaff != null)
         Card(
           color: Colors.white,
