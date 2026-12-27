@@ -15,15 +15,32 @@ class AcademyState extends ChangeNotifier {
   String _search = '';
   Map<String, Object?> stats = {'students': 0};
   String selectedGrade = 'All classes';
+  List<StudentClassFilter> assignedClasses = [];
+  String? selectedClassId;
+
+  StudentClassFilter? get selectedTeacherClass =>
+      assignedClasses.where((c) => c.id == selectedClassId).firstOrNull;
 
   Future<void> refresh() async {
     final repository = cloudStudents;
     if (repository == null) {
       throw StateError('Sign in to an academy before loading student records.');
     }
-    _allStudents = cloudRole == 'teacher'
-        ? await repository.teacherStudents()
-        : await repository.students();
+    if (cloudRole == 'teacher') {
+      final classes = await repository.teacherClasses();
+      final students = await repository.teacherStudents(
+        classes.map((c) => c.id).toList(),
+      );
+      assignedClasses = classes;
+      if (!classes.any((c) => c.id == selectedClassId)) {
+        selectedClassId = classes.firstOrNull?.id;
+      }
+      _allStudents = students;
+    } else {
+      assignedClasses = [];
+      selectedClassId = null;
+      _allStudents = await repository.students();
+    }
     stats = {'students': _allStudents.length};
     _applyFilters();
   }
@@ -35,8 +52,11 @@ class AcademyState extends ChangeNotifier {
 
   void _applyFilters() {
     studentsList = _allStudents.where((student) {
-      final matchesGrade =
-          selectedGrade == 'All classes' || student.grade == selectedGrade;
+      final matchesGrade = cloudRole == 'teacher'
+          ? selectedTeacherClass != null &&
+                student.grade == selectedTeacherClass!.grade &&
+                student.section == selectedTeacherClass!.section
+          : selectedGrade == 'All classes' || student.grade == selectedGrade;
       final matchesSearch =
           _search.isEmpty ||
           [
@@ -55,6 +75,12 @@ class AcademyState extends ChangeNotifier {
     _applyFilters();
   }
 
+  void selectTeacherClass(String id) {
+    if (!assignedClasses.any((c) => c.id == id)) return;
+    selectedClassId = id;
+    _applyFilters();
+  }
+
   Future<void> useSupabaseStudents(
     SupabaseStudentRepository repository, {
     required String role,
@@ -62,6 +88,7 @@ class AcademyState extends ChangeNotifier {
     cloudStudents = repository;
     cloudRole = role;
     selectedGrade = 'All classes';
+    selectedClassId = null;
     _search = '';
     await refresh();
   }

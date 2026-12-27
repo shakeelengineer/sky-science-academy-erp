@@ -6,6 +6,9 @@ import '../../features/app_state.dart';
 import '../../features/students/students_screen.dart';
 import '../../features/staff/staff_admin_screen.dart';
 import '../../features/staff/staff_avatar.dart';
+import '../../features/staff/staff_attendance_dashboard.dart';
+import '../../features/staff/staff_attendance_review_screen.dart';
+import '../../features/staff/teacher_attendance_home.dart';
 import '../../features/staff/staff_profile_screen.dart';
 import '../../features/attendance/supabase_attendance_screen.dart';
 import '../../features/notices/academy_notices_screen.dart';
@@ -406,7 +409,7 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
   List<String> get labels => isAccountant
       ? const ['Fees', 'More']
       : isTeacher
-      ? const ['Attendance', 'Students', 'More']
+      ? const ['Home', 'Class attendance', 'Students', 'More']
       : const ['Home', 'Attendance', 'Students', 'Fees', 'More'];
   List<Widget> get pages => isAccountant
       ? [
@@ -421,6 +424,10 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
         ]
       : isTeacher
       ? [
+          TeacherAttendanceHome(
+            academyId: widget.academyId,
+            fullName: widget.fullName,
+          ),
           SupabaseAttendanceScreen(
             academyId: widget.academyId,
             teacherOnly: true,
@@ -577,7 +584,7 @@ class _RoleHomeBodyState extends State<_RoleHomeBody> {
                       ? Icons.account_balance_wallet_outlined
                       : label == 'Students'
                       ? Icons.school_outlined
-                      : label == 'Attendance'
+                      : label == 'Attendance' || label == 'Class attendance'
                       ? Icons.event_available_outlined
                       : label == 'Staff'
                       ? Icons.people_outline
@@ -889,6 +896,46 @@ class _MoreHome extends StatelessWidget {
           ],
         ),
       ),
+      if (Supabase.instance.client.auth.currentUser != null)
+        Card(
+          color: Colors.white,
+          child: ListTile(
+            leading: const Icon(
+              Icons.event_available_outlined,
+              color: AcademyColors.purple,
+            ),
+            title: const Text('My attendance'),
+            subtitle: const Text('View your monthly staff attendance'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => StaffAttendanceDashboard(academyId: academyId),
+              ),
+            ),
+          ),
+        ),
+      if (onManageStaff != null) PendingAttendanceCard(academyId: academyId),
+      if (onManageStaff != null || role == 'accountant')
+        Card(
+          color: Colors.white,
+          child: ListTile(
+            leading: const Icon(
+              Icons.fact_check_outlined,
+              color: AcademyColors.purple,
+            ),
+            title: const Text('Staff attendance overview'),
+            subtitle: const Text('View daily staff attendance records'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => StaffAttendanceDashboard(
+                  academyId: academyId,
+                  overview: true,
+                ),
+              ),
+            ),
+          ),
+        ),
       if (Supabase.instance.client.auth.currentUser != null)
         Card(
           color: Colors.white,

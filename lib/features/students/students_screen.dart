@@ -102,9 +102,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
               ],
             ),
           ),
-          const SectionTitle(
+          SectionTitle(
             'Student records',
-            subtitle: 'Profiles, results and fee history.',
+            subtitle: state.cloudRole == 'teacher'
+                ? 'Students in your assigned classes.'
+                : 'Profiles, results and fee history.',
           ),
           TextField(
             controller: search,
@@ -117,39 +119,83 @@ class _StudentsScreenState extends State<StudentsScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: ['All classes', ...grades]
-                  .map(
-                    (g) => Padding(
-                      padding: const EdgeInsets.only(right: 7),
-                      child: ChoiceChip(
-                        label: Text(g),
-                        selected: state.selectedGrade == g,
-                        onSelected: (_) => state.selectGrade(g),
-                        labelStyle: TextStyle(
-                          fontSize: 11,
-                          color: state.selectedGrade == g
-                              ? Colors.white
-                              : AcademyColors.ink,
-                        ),
-                        selectedColor: AcademyColors.purple,
-                        showCheckmark: false,
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0xFFEAE6EF)),
-                      ),
-                    ),
-                  )
-                  .toList(),
+          if (state.cloudRole == 'teacher') ...[
+            const Text(
+              'Assigned classes',
+              style: TextStyle(
+                color: AcademyColors.ink,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
             ),
-          ),
+            const SizedBox(height: 8),
+            if (state.assignedClasses.isEmpty)
+              const Text(
+                'No classes assigned yet.',
+                style: TextStyle(color: AcademyColors.muted),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final classroom in state.assignedClasses)
+                    ChoiceChip(
+                      label: Text(classroom.label),
+                      selected: state.selectedClassId == classroom.id,
+                      onSelected: (_) => state.selectTeacherClass(classroom.id),
+                      labelStyle: TextStyle(
+                        color: state.selectedClassId == classroom.id
+                            ? Colors.white
+                            : AcademyColors.ink,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                      selectedColor: AcademyColors.purple,
+                      showCheckmark: false,
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFEAE6EF)),
+                    ),
+                ],
+              ),
+          ] else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: ['All classes', ...grades]
+                    .map(
+                      (g) => Padding(
+                        padding: const EdgeInsets.only(right: 7),
+                        child: ChoiceChip(
+                          label: Text(g),
+                          selected: state.selectedGrade == g,
+                          onSelected: (_) => state.selectGrade(g),
+                          labelStyle: TextStyle(
+                            fontSize: 11,
+                            color: state.selectedGrade == g
+                                ? Colors.white
+                                : AcademyColors.ink,
+                          ),
+                          selectedColor: AcademyColors.purple,
+                          showCheckmark: false,
+                          backgroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFFEAE6EF)),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
           const SizedBox(height: 14),
           if (state.studentsList.isEmpty)
             EmptyState(
               icon: Icons.school_outlined,
               title: 'No students found',
-              message: search.text.isEmpty
+              message: state.cloudRole == 'teacher'
+                  ? state.assignedClasses.isEmpty
+                        ? 'Ask your academy to assign a class and section.'
+                        : 'No students match this class or search.'
+                  : search.text.isEmpty
                   ? 'Add your first student to start managing classes and attendance.'
                   : 'Try another name or admission ID.',
               action: state.canManageStudents && state.cloudStudents != null
@@ -584,120 +630,189 @@ class _StudentsScreenState extends State<StudentsScreen> {
       '${date.day.toString().padLeft(2, '0')}';
 
   void _profile(BuildContext context, Student s) {
-    final isTeacher = context.read<AcademyState>().cloudRole == 'teacher';
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: AcademyColors.lilac,
-                  child: Text(
-                    _initials(s.name),
-                    style: const TextStyle(
-                      color: AcademyColors.purple,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+    final state = context.read<AcademyState>();
+    final canManage = state.canManageStudents;
+    final isTeacher = state.cloudRole == 'teacher';
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageContext) => Scaffold(
+          appBar: AppBar(
+            title: const Text('Student profile'),
+            actions: [
+              if (canManage)
+                IconButton(
+                  tooltip: 'Edit student',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () {
+                    Navigator.pop(pageContext);
+                    if (mounted) _form(this.context, student: s);
+                  },
                 ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+          ),
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: const Color(0xFFEAE6EF)),
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        s.name,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 18,
+                      CircleAvatar(
+                        radius: 30,
+                        backgroundColor: AcademyColors.lilac,
+                        child: Text(
+                          _initials(s.name),
+                          style: const TextStyle(
+                            color: AcademyColors.purple,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 20,
+                          ),
                         ),
                       ),
-                      Text(
-                        'Class ${s.grade}  •  Roll ${s.rollNo.isEmpty ? '—' : s.rollNo}',
-                        style: const TextStyle(
-                          color: AcademyColors.muted,
-                          fontSize: 12,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.name,
+                              style: const TextStyle(
+                                color: AcademyColors.ink,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 20,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Student',
+                              style: const TextStyle(
+                                color: AcademyColors.purple,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-                if (context.read<AcademyState>().canManageStudents)
-                  IconButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      if (mounted) _form(this.context, student: s);
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFEAE6EF)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Class details',
+                        style: TextStyle(
+                          color: AcademyColors.ink,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _detail('Class', s.grade),
+                      _detail('Section', s.section),
+                      _detail(
+                        'Roll number',
+                        s.rollNo.isEmpty ? 'Not assigned' : s.rollNo,
+                      ),
+                    ],
+                  ),
+                ),
+                if (!isTeacher) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFEAE6EF)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Student details',
+                          style: TextStyle(
+                            color: AcademyColors.ink,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _detail('Admission number', s.admissionNo),
+                        _detail('Father / guardian', s.guardian),
+                        _detail(
+                          'Contact',
+                          s.phone.isEmpty ? 'Not provided' : s.phone,
+                        ),
+                        _detail('Monthly fee', 'Rs ${s.monthlyFee}'),
+                        _detail('Admission date', s.admissionDate),
+                      ],
+                    ),
+                  ),
+                ],
+                if (canManage)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: pageContext,
+                        builder: (d) => AlertDialog(
+                          title: const Text('Archive student?'),
+                          content: Text(
+                            '${s.name} will be removed from active lists. Historical records will remain.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(d, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(d, true),
+                              child: const Text('Archive'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true || !pageContext.mounted) return;
+                      try {
+                        await state.archiveStudent(s);
+                        if (pageContext.mounted) Navigator.pop(pageContext);
+                      } catch (_) {
+                        if (pageContext.mounted) {
+                          ScaffoldMessenger.of(pageContext).showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not archive the student.'),
+                            ),
+                          );
+                        }
+                      }
                     },
-                    icon: const Icon(Icons.edit_outlined),
+                    icon: const Icon(
+                      Icons.archive_outlined,
+                      color: AcademyColors.red,
+                    ),
+                    label: const Text(
+                      'Archive student',
+                      style: TextStyle(color: AcademyColors.red),
+                    ),
                   ),
               ],
             ),
-            if (!isTeacher) ...[
-              const Divider(height: 25),
-              _detail('Admission number', s.admissionNo),
-              _detail('Father / guardian', s.guardian),
-              _detail('Contact', s.phone.isEmpty ? 'Not provided' : s.phone),
-              _detail('Monthly fee', 'Rs ${s.monthlyFee}'),
-              _detail('Admission date', s.admissionDate),
-            ],
-            const SizedBox(height: 8),
-            if (context.read<AcademyState>().canManageStudents)
-              TextButton.icon(
-                onPressed: () async {
-                  final ok = await showDialog<bool>(
-                    context: ctx,
-                    builder: (d) => AlertDialog(
-                      title: const Text('Archive student?'),
-                      content: Text(
-                        '${s.name} will be removed from active lists. Historical records will remain.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(d, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(d, true),
-                          child: const Text('Archive'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (ok == true && ctx.mounted) {
-                    try {
-                      await context.read<AcademyState>().archiveStudent(s);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    } catch (_) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Could not archive the student.'),
-                          ),
-                        );
-                      }
-                    }
-                  }
-                },
-                icon: const Icon(
-                  Icons.archive_outlined,
-                  color: AcademyColors.red,
-                ),
-                label: const Text(
-                  'Archive student',
-                  style: TextStyle(color: AcademyColors.red),
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );

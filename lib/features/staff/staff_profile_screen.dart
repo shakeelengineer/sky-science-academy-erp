@@ -535,6 +535,41 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (d.profile['role'] == 'teacher') ...[
+          const Text(
+            'Work schedule',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            d.settings?['shift_start'] == null ||
+                    d.settings?['shift_end'] == null
+                ? 'Shift times are not fully configured.'
+                : "Shift ${d.settings!['shift_start']} – ${d.settings!['shift_end']}",
+            style: const TextStyle(color: AcademyColors.muted),
+          ),
+          if (widget.manage && d.payroll == null && d.payrollError == null)
+            TextButton.icon(
+              onPressed: busy ? null : () => _settings(d),
+              icon: const Icon(Icons.schedule_rounded),
+              label: Text(
+                d.settings == null
+                    ? 'Set employment and schedule'
+                    : 'Edit work schedule',
+              ),
+            ),
+          if (d.payrollError != null)
+            const Text(
+              'Could not load work schedule. Open the Pay tab to retry.',
+              style: TextStyle(color: AcademyColors.muted, fontSize: 12),
+            ),
+          if (widget.manage && d.payroll != null)
+            const Text(
+              'Employment settings are locked here for the selected payroll month.',
+              style: TextStyle(color: AcademyColors.muted, fontSize: 12),
+            ),
+          const Divider(height: 24),
+        ],
         const Text(
           'Assigned classes',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -875,15 +910,34 @@ class _PayTermsDialog extends StatefulWidget {
 class _PayTermsDialogState extends State<_PayTermsDialog> {
   final form = GlobalKey<FormState>();
   late StaffPayTerms terms = widget.initial;
+  bool showScheduleError = false;
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Employment and pay'),
+    title: const Text('Employment and work schedule'),
     content: SingleChildScrollView(
       child: Form(
         key: form,
-        child: StaffPayFields(
-          initial: widget.initial,
-          onChanged: (value) => terms = value,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StaffPayFields(
+              initial: widget.initial,
+              onChanged: (value) {
+                setState(() {
+                  terms = value;
+                  if (value.start.isNotEmpty && value.end.isNotEmpty) {
+                    showScheduleError = false;
+                  }
+                });
+              },
+            ),
+            if (showScheduleError)
+              const Text(
+                'Select both shift start and shift end.',
+                style: TextStyle(color: AcademyColors.red),
+              ),
+          ],
         ),
       ),
     ),
@@ -894,7 +948,9 @@ class _PayTermsDialogState extends State<_PayTermsDialog> {
       ),
       FilledButton(
         onPressed: () {
-          if (form.currentState?.validate() ?? false) {
+          final hasSchedule = terms.start.isNotEmpty && terms.end.isNotEmpty;
+          setState(() => showScheduleError = !hasSchedule);
+          if ((form.currentState?.validate() ?? false) && hasSchedule) {
             Navigator.pop(context, terms);
           }
         },

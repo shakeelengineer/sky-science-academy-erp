@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/student.dart';
+import '../../core/academics/grades.dart';
 
 class SupabaseStudentRepository {
   SupabaseStudentRepository({required this.client, required this.academyId});
@@ -8,7 +9,7 @@ class SupabaseStudentRepository {
   final SupabaseClient client;
   final String academyId;
 
-  Future<List<Student>> teacherStudents() async {
+  Future<List<StudentClassFilter>> teacherClasses() async {
     final teacherId = client.auth.currentUser?.id;
     if (teacherId == null) return [];
     final assignments = await client
@@ -20,6 +21,32 @@ class SupabaseStudentRepository {
         .map((a) => a['class_id'] as String)
         .toSet()
         .toList();
+    if (classIds.isEmpty) return [];
+    final rows = await client
+        .from('classes')
+        .select('id,grade,section')
+        .eq('academy_id', academyId)
+        .inFilter('id', classIds);
+    return rows
+        .map(
+          (row) => StudentClassFilter(
+            id: row['id'] as String,
+            grade: row['grade'] as String,
+            section: row['section'] as String,
+          ),
+        )
+        .toList()
+      ..sort((a, b) {
+        final ai = academyGrades.indexOf(a.grade);
+        final bi = academyGrades.indexOf(b.grade);
+        final gradeOrder = ai >= 0 && bi >= 0
+            ? ai.compareTo(bi)
+            : a.grade.compareTo(b.grade);
+        return gradeOrder == 0 ? a.section.compareTo(b.section) : gradeOrder;
+      });
+  }
+
+  Future<List<Student>> teacherStudents(List<String> classIds) async {
     if (classIds.isEmpty) return [];
     final rows = await client
         .from('students')

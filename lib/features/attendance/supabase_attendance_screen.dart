@@ -276,7 +276,10 @@ class _AttendanceScreenState extends State<SupabaseAttendanceScreen> {
     setState(() => savingStudents.add(id));
     try {
       await _saveRows([student], status);
-      if (mounted) setState(() => student['attendance_status'] = status);
+      if (mounted) {
+        setState(() => student['attendance_status'] = status);
+        _message('Attendance saved as $status.');
+      }
     } catch (_) {
       _message(
         'Could not save attendance. Refresh to check the latest status.',
@@ -291,11 +294,33 @@ class _AttendanceScreenState extends State<SupabaseAttendanceScreen> {
         .where((r) => r['attendance_status'] == 'Unmarked')
         .toList();
     if (unmarked.isEmpty || busy || loadingClasses) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Mark remaining present?'),
+        content: Text(
+          'Set ${unmarked.length} unmarked student(s) in this class to Present for ${_dateLabel(date)}? '
+          'Existing attendance will stay unchanged.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Mark present'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || busy || loadingClasses) return;
     setState(() => markingAll = true);
     try {
       await _saveRows(unmarked, 'Present', ignoreExisting: true);
       await _loadRecords();
-      _message('Unmarked attendance updated.');
+      _message('Remaining attendance saved as Present.');
     } catch (_) {
       _message(
         'Could not save attendance. Refresh to check the latest status.',
@@ -700,7 +725,7 @@ class _AttendanceSummary extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.done_all_rounded, size: 17),
-            label: Text(markingAll ? 'Saving…' : 'Mark unmarked present'),
+            label: Text(markingAll ? 'Saving…' : 'Mark remaining present'),
           ),
         ),
       ],

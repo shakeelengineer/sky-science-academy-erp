@@ -1,3 +1,13 @@
+class StudentClassFilter {
+  const StudentClassFilter({
+    required this.id,
+    required this.grade,
+    required this.section,
+  });
+  final String id, grade, section;
+  String get label => '$grade · $section';
+}
+
 class Student {
   const Student({
     required this.id,

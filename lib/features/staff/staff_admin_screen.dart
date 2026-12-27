@@ -6,6 +6,7 @@ import '../../widgets/section_title.dart';
 import 'staff_profile_screen.dart';
 import 'staff_pay_terms.dart';
 import 'staff_avatar.dart';
+import 'staff_attendance_review_screen.dart';
 
 final _staffNamePattern = RegExp(
   r"^[\p{L}\p{M}]+(?:[ .'-][\p{L}\p{M}]+)*$",
@@ -83,6 +84,7 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
     final password = TextEditingController();
     var role = 'teacher';
     var terms = const StaffPayTerms();
+    var scheduleError = false;
     String? photo;
     final formKey = GlobalKey<FormState>();
     final submit = await showDialog<bool>(
@@ -222,8 +224,20 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
                       StaffPayFields(
                         compact: true,
                         initial: terms,
-                        onChanged: (value) => terms = value,
+                        onChanged: (value) {
+                          terms = value;
+                          if (scheduleError &&
+                              value.start.isNotEmpty &&
+                              value.end.isNotEmpty) {
+                            setDialogState(() => scheduleError = false);
+                          }
+                        },
                       ),
+                      if (scheduleError)
+                        const Text(
+                          'Select both shift start and shift end under Work schedule.',
+                          style: TextStyle(color: AcademyColors.red),
+                        ),
                     ],
                   ),
                 ),
@@ -236,7 +250,12 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
               ),
               FilledButton(
                 onPressed: () {
-                  if (formKey.currentState?.validate() ?? false) {
+                  final valid = formKey.currentState?.validate() ?? false;
+                  final missingSchedule =
+                      role == 'teacher' &&
+                      (terms.start.isEmpty || terms.end.isEmpty);
+                  setDialogState(() => scheduleError = missingSchedule);
+                  if (valid && !missingSchedule) {
                     Navigator.pop(dialogContext, true);
                   }
                 },
@@ -258,6 +277,7 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
       'password': password.text,
       'role': role,
     };
+    final academyId = widget.academyId;
     try {
       final response = await client.functions.invoke(
         'create-staff-user',
@@ -267,33 +287,56 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
         _showSetupFailure(response.status, response.data);
         return;
       }
-      _message(
-        'Staff account created. Share the temporary password privately.',
-      );
+      Map<String, dynamic>? profile;
       try {
-        final profile = await client
+        profile = await client
             .from('profiles')
             .select('id')
-            .eq('academy_id', widget.academyId)
-            .eq('email', details['email']!.toLowerCase())
-            .single();
+            .eq('academy_id', academyId)
+            .inFilter(
+              'email',
+              {details['email']!, details['email']!.toLowerCase()}.toList(),
+            )
+            .maybeSingle();
+      } catch (_) {
+        profile = null;
+      }
+      if (profile == null) {
+        _message(
+          'Staff created. Refresh the list to finish pay and photo setup.',
+        );
+        if (mounted) _reload();
+        return;
+      }
+      final staffId = profile['id'] as String;
+      final incomplete = <String>[];
+      try {
         await client.from('staff_pay_settings').upsert({
-          'academy_id': widget.academyId,
-          'staff_id': profile['id'],
+          'academy_id': academyId,
+          'staff_id': staffId,
           ...terms.toRow(),
         }, onConflict: 'academy_id,staff_id');
-        if (photo != null) {
+      } catch (_) {
+        incomplete.add('pay settings');
+      }
+      if (photo != null) {
+        try {
           await client
               .from('profiles')
               .update({'avatar_data': photo})
-              .eq('academy_id', widget.academyId)
-              .eq('id', profile['id']);
+              .eq('academy_id', academyId)
+              .eq('id', staffId)
+              .select('id')
+              .single();
+        } catch (_) {
+          incomplete.add('photo');
         }
-      } catch (_) {
-        _message(
-          'Staff account created, but pay or photo setup did not finish. Open the profile to check.',
-        );
       }
+      _message(
+        incomplete.isEmpty
+            ? 'Staff member added successfully.'
+            : 'Staff added. Could not save ${incomplete.join(' and ')}. Open the profile to finish.',
+      );
       if (mounted) _reload();
     } on FunctionException catch (error) {
       _showSetupFailure(error.status, error.details);
@@ -422,6 +465,8 @@ class _StaffAdminScreenState extends State<StaffAdminScreen> {
               'Staff management',
               subtitle: 'Manage your team and class assignments',
             ),
+            PendingAttendanceCard(academyId: widget.academyId),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
